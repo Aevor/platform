@@ -26,7 +26,7 @@ type AppConfig struct {
 
 	// FrontendURL is the base URL of the Aevor frontend (FRONTEND_URL).
 	// After a successful GitHub OAuth callback the API redirects the browser
-	// here (e.g. http://localhost:5173) so the SPA can capture the JWT.
+	// here (e.g. http://localhost:5173) so the SPA can exchange a short-lived single-use code.
 	FrontendURL string
 	// GitHubBaseURL optionally overrides the GitHub REST API base URL
 	// (GITHUB_API_BASE_URL). Empty means the production default. Used for

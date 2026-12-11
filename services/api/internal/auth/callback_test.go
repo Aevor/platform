@@ -199,6 +199,7 @@ func newCallbackService(tokenURL, userURL string) (*Service, *fakeUserRepository
 func newCallbackRouter(handler *Handler) *gin.Engine {
 	router := gin.New()
 	router.GET("/auth/github/callback", handler.GitHubCallback)
+	router.POST("/auth/session/exchange", handler.ExchangeSession)
 
 	return router
 }
@@ -307,65 +308,28 @@ func TestCallback_ValidStateAccepted(t *testing.T) {
 
 	rec := callCallback(router, cookie, query)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d (body %s)", rec.Code, http.StatusOK, rec.Body.String())
+	if rec.Code != http.StatusFound {
+		t.Fatalf("callback status = %d, want redirect", rec.Code)
 	}
-
-	var body map[string]interface{}
-
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("invalid JSON body: %v", err)
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil { t.Fatal(err) }
+	code := location.Query().Get("code")
+	if code == "" || location.Query().Get("token") != "" { t.Fatal("expected code-only redirect") }
+	exchange := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/auth/session/exchange", strings.NewReader(`{"code":"`+code+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		return response
 	}
-
-	authToken, ok := body["token"].(string)
-
-	if !ok || authToken == "" {
-		t.Fatal("callback response is missing the Aevor JWT")
-	}
-
-	if strings.Contains(rec.Body.String(), "fake-access-token") {
-		t.Error("callback response contains the GitHub access token")
-	}
-
-	user, ok := body["user"].(map[string]interface{})
-
-	if !ok {
-		t.Fatal("response is missing the user object")
-	}
-
-	if _, err := uuid.Parse(user["id"].(string)); err != nil {
-		t.Errorf("user.id = %v is not a valid Aevor UUID: %v", user["id"], err)
-	}
-
-	userID, err := newTestJWTManager().Verify(authToken)
-
-	if err != nil {
-		t.Fatalf("callback JWT does not verify: %v", err)
-	}
-
-	if userID.String() != user["id"] {
-		t.Errorf("callback JWT sub = %q, response user.id = %v (must match)", userID, user["id"])
-	}
-
-	if user["github_id"] != float64(583231) {
-		t.Errorf("user.github_id = %v, want 583231", user["github_id"])
-	}
-
-	if user["username"] != "octocat" {
-		t.Errorf("user.username = %v, want octocat", user["username"])
-	}
-
-	if user["display_name"] != "The Octocat" {
-		t.Errorf("user.display_name = %v, want The Octocat", user["display_name"])
-	}
-
-	if user["email"] != "octocat@example.com" {
-		t.Errorf("user.email = %v, want octocat@example.com", user["email"])
-	}
-
-	if user["avatar_url"] != "https://avatars.githubusercontent.com/u/583231" {
-		t.Errorf("user.avatar_url = %v, want the avatar URL", user["avatar_url"])
-	}
+	result := exchange()
+	if result.Code != http.StatusOK { t.Fatalf("exchange status = %d", result.Code) }
+	var body map[string]string
+	if err := json.Unmarshal(result.Body.Bytes(), &body); err != nil { t.Fatal(err) }
+	userID, err := newTestJWTManager().Verify(body["token"])
+	if err != nil { t.Fatal("exchanged JWT did not verify") }
+	if exchange().Code != http.StatusUnauthorized { t.Fatal("code replay accepted") }
+	if strings.Contains(result.Body.String(), "fake-access-token") { t.Fatal("GitHub token leaked") }
 
 	storedUser := repo.users[583231]
 
@@ -373,9 +337,7 @@ func TestCallback_ValidStateAccepted(t *testing.T) {
 		t.Fatal("no user row stored for github_id 583231")
 	}
 
-	if storedUser.ID.String() != user["id"] {
-		t.Errorf("stored Aevor UUID = %q, response UUID = %v (must match)", storedUser.ID, user["id"])
-	}
+	if storedUser.ID != userID { t.Fatal("session user mismatch") }
 
 	if storedUser.GitHubAccessToken == nil {
 		t.Fatal("stored user has no GitHubAccessToken")
@@ -581,8 +543,8 @@ func TestCallback_VerifierFromCookiePassedToExchange(t *testing.T) {
 
 	rec := callCallback(router, cookie, query)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
 	}
 
 	if te.lastForm.Get("code_verifier") != stored.Verifier {
@@ -611,8 +573,8 @@ func TestCallback_ExchangeOccursExactlyOnce(t *testing.T) {
 
 	rec := callCallback(router, cookie, query)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
 	}
 
 	if te.requests != 1 {
@@ -802,8 +764,8 @@ func TestCallback_CookieClearedAfterProcessing(t *testing.T) {
 
 	rec := callCallback(router, cookie, query)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
 	}
 
 	assertOAuthCookieCleared(t, rec)
@@ -924,8 +886,8 @@ func TestCallback_NoSensitiveValuesInLogs(t *testing.T) {
 
 	rec := callCallback(router, cookie, query)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
 	}
 
 	output := logged.String()
@@ -964,8 +926,8 @@ func TestCallback_GitHubAccessTokenNotInResponse(t *testing.T) {
 
 	rec := callCallback(router, cookie, query)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
 	}
 
 	if strings.Contains(rec.Body.String(), "fake-access-token") {

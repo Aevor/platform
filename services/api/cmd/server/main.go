@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strings"
 	"os"
 	"os/signal"
 	"syscall"
@@ -87,14 +88,9 @@ func main() {
 	)
 	jwtManager := auth.NewJWTManager(cfg.JWTSecret)
 
-	authService := auth.NewService(
-		oauthConfig,
-		ghClient,
-		userService,
-		[]byte(cfg.JWTSecret),
-		[]byte(cfg.GitHubTokenEncryptionKey),
-	)
-	authHandler := auth.NewHandler(authService, cfg.OAuthCookieSecure)
+	authService := auth.NewService(oauthConfig, userService, jwtManager, ghClient, cfg.GitHubTokenEncryptionKey)
+	if err := auth.MigrateExchanges(db); err != nil { log.Fatal("failed to migrate OAuth exchanges: ", err) }
+	authHandler := auth.NewHandler(authService, cfg.FrontendURL).WithCookieSecure(strings.HasPrefix(cfg.GitHubRedirectURL, "https://")).WithPostgresExchanges(db)
 
 	// The controlled workspace root is REQUIRED and validated at startup:
 	// repository workspaces are never written to arbitrary locations.
@@ -261,6 +257,8 @@ func main() {
 		authHandler.GitHubCallback,
 	)
 
+	router.POST("/auth/session/exchange", authRateLimit, authHandler.ExchangeSession)
+
 	router.GET(
 		"/users/me",
 		auth.RequireAuth(jwtManager),
@@ -315,6 +313,8 @@ func main() {
 		userRateLimit,
 		repositoriesHandler.Delete,
 	)
+
+	router.GET("/repositories/:id/issues/:issueID", auth.RequireAuth(jwtManager), userRateLimit, repositoriesHandler.GetIssueDetails)
 
 	router.POST(
 		"/repositories/:id/issues/sync",
