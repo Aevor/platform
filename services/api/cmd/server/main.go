@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/Aevor/platform/services/api/internal/agent"
 	"github.com/Aevor/platform/services/api/internal/ai"
 	"github.com/Aevor/platform/services/api/internal/auth"
 	"github.com/Aevor/platform/services/api/internal/bodylimit"
@@ -63,6 +64,12 @@ func main() {
 	}
 
 	log.Println("selected-repository migration completed")
+	log.Println("running agent episodes migration")
+	err = agent.MigrateEpisodes(db)
+	if err != nil {
+		log.Fatal("failed to migrate agent_episodes table: ", err)
+	}
+	log.Println("agent episodes migration completed")
 
 	log.Println("running background-job migrations")
 	if err := jobs.Migrate(db); err != nil {
@@ -179,6 +186,36 @@ func main() {
 		cfg.RateLimitBurst,
 	).Handler()
 
+	// Agent runtime with episodic memory
+	episodesStore := agent.NewEpisodesStore(db)
+	episodesService, err := agent.NewEpisodesService(agent.EpisodesServiceOptions{
+		Store:  episodesStore,
+		Client: aiClient,
+	})
+	if err != nil {
+		log.Fatal("failed to build episodes service: ", err)
+	}
+
+	agentHandler, err := agent.NewHandler(agent.HandlerOptions{
+		Orchestrator: agent.BuildOrchestratorWithEpisodes(
+			aiClient,
+			nil, // jobService - not wired yet
+			episodesStore,
+			uuid.Nil, // userID - will be extracted from context
+			uuid.Nil, // repoID - will be extracted from context
+			agent.OrchestratorOptions{
+				DefaultMaxIters: 10,
+			},
+		),
+		StepToJob: map[string]string{
+			"index_codebase": "repository.index",
+		},
+		Episodes: episodesService,
+	})
+	if err != nil {
+		log.Fatal("failed to build agent handler: ", err)
+	}
+
 	router := gin.New()
 	router.Use(
 		// Correlation id first: every later log line, including the panic
@@ -205,26 +242,12 @@ func main() {
 		})
 	})
 
-	router.GET("/health/ready", func(c *gin.Context) {
-		sqlDB, err := db.DB()
-		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"status": "not_ready",
-				"reason": "database connection unavailable",
-			})
-			return
-		}
-		if err := sqlDB.PingContext(c.Request.Context()); err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"status": "not_ready",
-				"reason": "database ping failed",
-			})
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"status": "ready",
-		})
-	})
+	// Agent run endpoint (requires authentication)
+	router.POST(
+		"/agent/run",
+		auth.RequireAuth(jwtManager),
+		agentHandler.Run,
+	)
 
 	router.GET(
 		"/auth/github/login",
