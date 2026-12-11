@@ -120,6 +120,9 @@ func main() {
 		ai.WithAPIKey(cfg.AIServiceAPIKey),
 	)
 
+	if err := indexing.MigratePostgres(db); err != nil {
+		log.Fatal("failed to migrate repository index snapshots: ", err)
+	}
 	repositoriesService := repositories.NewService(
 		userService,
 		ghClient,
@@ -134,7 +137,7 @@ func main() {
 		}),
 		chunking.NewService(chunking.Options{}),
 		representation.NewService(),
-		indexing.New(indexing.Options{}),
+		indexing.NewPersistent(indexing.Options{}, indexing.NewPostgresStore(db)),
 		aiClient,
 		cfg.GitHubWebhookSecret,
 		nil, // jobService set after registration

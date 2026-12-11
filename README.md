@@ -39,7 +39,7 @@ Go API (this repository)
         └── separately configured AI service
 ```
 
-The metadata index is currently in memory, so it is rebuilt rather than treated as durable storage after an API restart. AI-backed routes need a reachable service configured through `AI_SERVICE_URL`; the API repository does not bundle that model service.
+Production index metadata is persisted in PostgreSQL; see [durable index snapshots](docs/index-snapshots.md). AI-backed routes need a reachable service configured through `AI_SERVICE_URL`; the API repository does not bundle that model service.
 
 ## Run locally
 
