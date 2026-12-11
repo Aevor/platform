@@ -93,6 +93,7 @@ The opt-in PostgreSQL integration tests require `AEVOR_TEST_DATABASE_DSN`. Unit 
 
 - User identity comes from the verified Aevor JWT, not from a caller-supplied user ID.
 - GitHub access tokens are encrypted before they are stored.
+- Database logging defaults to warning level with a 200 ms slow-query threshold. It records query operation, elapsed time, row count and PostgreSQL SQLSTATE, but never SQL text, bound values or driver error messages. This also protects against errors that echo database values.
 - Repository clones are restricted to configured hosts; local file transport is disabled unless explicitly enabled.
 - Repository processing has file, byte, chunk and result limits.
 - The indexing and representation endpoints return bounded metadata rather than raw source content.
