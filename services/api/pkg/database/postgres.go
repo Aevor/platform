@@ -21,7 +21,7 @@ func Connect(cfg *config.AppConfig) (*gorm.DB, error) {
 		cfg.DBSSLMode,
 	)
 
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: newSafeLogger(log.Default())})
 
 	if err != nil {
 		return nil, err
