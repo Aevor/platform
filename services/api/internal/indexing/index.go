@@ -1,7 +1,7 @@
 // Package indexing provides deterministic, repository-scoped lookup over the
 // metadata produced by Task 3f representations. It is deliberately an
-// in-memory metadata index: it stores no source content, performs no semantic
-// matching, and has no filesystem or database access.
+// metadata index: it stores no source content and performs no semantic
+// matching. Production can use a shared PostgreSQL snapshot store.
 package indexing
 
 import (
@@ -129,6 +129,7 @@ type Query struct {
 // either the preceding complete snapshot or the next complete snapshot, never
 // an intermediate mix. It is safe for concurrent readers and replacements.
 type Index struct {
+	store   SnapshotStore
 	mu      sync.RWMutex
 	options Options
 	repos   map[string]*repositorySnapshot

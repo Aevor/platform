@@ -846,12 +846,45 @@ func (s *Service) IndexRepositoryContent(
 		return nil, err
 	}
 
+	var generation int64
+	var revision string
+	if s.index.Persistent() {
+		if s.workspaces == nil {
+			return nil, ErrWorkspaceNotReady
+		}
+		unlock := s.workspaces.LockFor(selected.ID)
+		defer unlock()
+		current, err := s.index.Current(ctx, selected.ID.String())
+		if err != nil {
+			return nil, err
+		}
+		revision, err = s.indexHead(selected.ID)
+		if err != nil {
+			return nil, err
+		}
+		if current != nil {
+			generation = current.Generation
+			if err := s.requireIndexDescendant(ctx, selected.ID, current.Revision, revision); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	represented, err := s.RepresentRepositoryContent(ctx, userID, selected.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := s.index.Replace(selected.ID.String(), represented.Chunks); err != nil {
+	if s.index.Persistent() {
+		head, err := s.indexHead(selected.ID)
+		if err != nil {
+			return nil, err
+		}
+		if head != revision {
+			return nil, indexing.ErrStaleSnapshot
+		}
+	}
+	if err := s.index.ReplaceVersioned(ctx, selected.ID.String(), generation, revision, represented.Chunks); err != nil {
 		return nil, err
 	}
 
@@ -879,7 +912,7 @@ func (s *Service) IndexedFiles(
 		return nil, err
 	}
 
-	return s.index.Files(selected.ID.String()), nil
+	return s.index.FilesContext(context.Background(), selected.ID.String())
 }
 
 // LookupIndexedContent returns metadata-only records for one owned selected
@@ -902,7 +935,7 @@ func (s *Service) LookupIndexedContent(
 
 	query.RepositoryID = selected.ID.String()
 
-	return s.index.Lookup(query), nil
+	return s.index.LookupContext(context.Background(), query)
 }
 
 // AnalyzeResult wraps the structured response from the external AI analysis
@@ -961,9 +994,15 @@ func (s *Service) AnalyzeRepositoryContent(
 		contentByID[represented.Chunks[i].ID] = represented.Chunks[i].Content
 	}
 
-	records := s.index.Lookup(indexing.Query{
+	if s.index == nil {
+		return nil, fmt.Errorf("indexing subsystem is not configured")
+	}
+	records, err := s.index.LookupContext(ctx, indexing.Query{
 		RepositoryID: selected.ID.String(),
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	chunks := make([]ai.ContextChunk, 0, len(records))
 
