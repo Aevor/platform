@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -27,6 +28,7 @@ type Handler struct {
 	service      *Service
 	frontendURL  string
 	cookieSecure bool
+	exchanges exchangeStore
 }
 
 // NewHandler wires the OAuth HTTP surface.
@@ -44,7 +46,8 @@ func NewHandler(service *Service, frontendURL ...string) *Handler {
 
 	return &Handler{
 		service:     service,
-		frontendURL: frontend,
+		frontendURL: strings.TrimRight(frontend, "/"),
+		exchanges: newMemoryExchangeStore(),
 	}
 }
 
@@ -98,6 +101,8 @@ func (h *Handler) GitHubLogin(
 func (h *Handler) GitHubCallback(
 	c *gin.Context,
 ) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
 	h.clearOAuthStateCookie(c)
 
 	cookieValue, err := c.Cookie(oauthCookieName)
@@ -133,7 +138,7 @@ func (h *Handler) GitHubCallback(
 		GitHubError:   c.Query("error"),
 	}
 
-	user, err := h.service.HandleCallback(c.Request.Context(), params)
+	_, user, err := h.service.HandleCallback(c.Request.Context(), params)
 
 	if err != nil {
 		switch {
@@ -142,6 +147,7 @@ func (h *Handler) GitHubCallback(
 				"error": "invalid_state",
 			})
 		case errors.Is(err, ErrAuthorizationDenied):
+			if h.frontendURL != "" { c.Redirect(http.StatusFound, h.frontendURL + "/auth/callback?error=access_denied"); return }
 			c.JSON(http.StatusUnauthorized, gin.H{
 				"error": "github_authorization_denied",
 			})
@@ -177,24 +183,12 @@ func (h *Handler) GitHubCallback(
 		return
 	}
 
-	// The Aevor session token is minted here, after GitHub authentication has
-	// fully succeeded. It is the ONLY credential handed to the browser: the
-	// GitHub access token never leaves the backend.
-	token, err := h.service.jwtManager.Issue(user.ID, defaultTTL)
-
+	code, err := issueExchange(c.Request.Context(), h.exchanges, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "internal",
-		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal"})
 		return
 	}
-
-	// Hand the session token to the browser application. The redirect target is
-	// the CONFIGURED frontend, never a request-supplied URL, so this cannot be
-	// turned into an open redirect that leaks the token to an attacker's site.
-	location := h.frontendURL + "/auth/callback?token=" + url.QueryEscape(token)
-
-	c.Redirect(http.StatusFound, location)
+	c.Redirect(http.StatusFound, h.frontendURL+"/auth/callback?code="+url.QueryEscape(code))
 }
 
 func (h *Handler) clearOAuthStateCookie(c *gin.Context) {
