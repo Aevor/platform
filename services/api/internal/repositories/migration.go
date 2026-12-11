@@ -13,6 +13,7 @@ func Migrate(db *gorm.DB) error {
 		&RepositoryIssue{},
 		&RepositoryPullRequest{},
 		&RepositoryCommit{},
+		&SyncCheckpoint{},
 		&GitHubWebhookDelivery{},
 		&GitHubWebhookTarget{},
 	)

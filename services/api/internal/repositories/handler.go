@@ -302,7 +302,9 @@ func (h *Handler) SyncIssues(
 		return
 	}
 
-	result, err := h.service.SyncIssues(c.Request.Context(), userID, id)
+	ctx := c.Request.Context()
+	if c.Query("backfill") == "true" { ctx = WithSyncBackfill(ctx) }
+	result, err := h.service.SyncIssues(ctx, userID, id)
 
 	if err != nil {
 		switch {
@@ -375,7 +377,9 @@ func (h *Handler) SyncPullRequests(
 		return
 	}
 
-	result, err := h.service.SyncPullRequests(c.Request.Context(), userID, id)
+	ctx := c.Request.Context()
+	if c.Query("backfill") == "true" { ctx = WithSyncBackfill(ctx) }
+	result, err := h.service.SyncPullRequests(ctx, userID, id)
 
 	if err != nil {
 		switch {
@@ -446,10 +450,14 @@ func (h *Handler) SyncCommits(
 		return
 	}
 
-	result, err := h.service.SyncCommits(c.Request.Context(), userID, id)
+	ctx := c.Request.Context()
+	if c.Query("backfill") == "true" { ctx = WithSyncBackfill(ctx) }
+	result, err := h.service.SyncCommits(ctx, userID, id)
 
 	if err != nil {
 		switch {
+		case errors.Is(err, ErrSyncCheckpointConflict):
+			c.JSON(http.StatusConflict, gin.H{"error": "sync_conflict_retry"})
 		case errors.Is(err, ErrSelectedNotFound):
 			// Unknown AND foreign records map identically: existence of
 			// another user's repository context is never revealed.
