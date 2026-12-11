@@ -296,6 +296,19 @@ func (c *Client) ListRepositoryIssues(
 	page int,
 	perPage int,
 ) ([]Issue, bool, error) {
+	return c.ListRepositoryIssuesSince(ctx, accessToken, owner, repository, page, perPage, time.Time{}, time.Time{})
+}
+
+func (c *Client) ListRepositoryIssuesSince(
+	ctx context.Context,
+	accessToken string,
+	owner string,
+	repository string,
+	page int,
+	perPage int,
+	since time.Time,
+	until time.Time,
+) ([]Issue, bool, error) {
 	endpoint := fmt.Sprintf(
 		"%s/repos/%s/%s/issues?state=all&sort=updated&direction=desc&page=%d&per_page=%d",
 		c.baseURL,
@@ -304,6 +317,11 @@ func (c *Client) ListRepositoryIssues(
 		page,
 		perPage,
 	)
+
+	if !since.IsZero() {
+		endpoint += "&since=" + url.QueryEscape(since.UTC().Format(time.RFC3339))
+	}
+	// GitHub issues has no until parameter; the next delta rechecks edits.
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 
@@ -533,6 +551,19 @@ func (c *Client) ListRepositoryCommits(
 	page int,
 	perPage int,
 ) ([]Commit, bool, error) {
+	return c.ListRepositoryCommitsSince(ctx, accessToken, owner, repository, page, perPage, time.Time{}, time.Time{})
+}
+
+func (c *Client) ListRepositoryCommitsSince(
+	ctx context.Context,
+	accessToken string,
+	owner string,
+	repository string,
+	page int,
+	perPage int,
+	since time.Time,
+	until time.Time,
+) ([]Commit, bool, error) {
 	endpoint := fmt.Sprintf(
 		"%s/repos/%s/%s/commits?page=%d&per_page=%d",
 		c.baseURL,
@@ -541,6 +572,13 @@ func (c *Client) ListRepositoryCommits(
 		page,
 		perPage,
 	)
+
+	if !since.IsZero() {
+		endpoint += "&since=" + url.QueryEscape(since.UTC().Format(time.RFC3339))
+	}
+	if !until.IsZero() {
+		endpoint += "&until=" + url.QueryEscape(until.UTC().Format(time.RFC3339))
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 

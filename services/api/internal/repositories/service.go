@@ -287,16 +287,10 @@ func (s *Service) SyncIssues(
 		return nil, err
 	}
 
-	collected, err := collectBoundedPages(ctx,
-		func(ctx context.Context, page int) ([]github.Issue, bool, error) {
-			return s.github.ListRepositoryIssues(
-				ctx,
-				token,
-				selected.OwnerLogin,
-				selected.Name,
-				page,
-				syncPerPage,
-			)
+	collected, checkpoint, err := collectIncremental(ctx, s.store, selected.ID, "issues",
+		func(v github.Issue) time.Time { return v.UpdatedAt }, true,
+		func(ctx context.Context, page int, since, until time.Time) ([]github.Issue, bool, error) {
+			return s.github.ListRepositoryIssuesSince(ctx, token, selected.OwnerLogin, selected.Name, page, syncPerPage, since, until)
 		})
 
 	if err != nil {
@@ -326,7 +320,7 @@ func (s *Service) SyncIssues(
 		})
 	}
 
-	if err := s.store.UpsertIssues(selected.ID, rows); err != nil {
+	if err := persistIncremental(ctx, s.store, selected.ID, "issues", checkpoint, rows, func() error { return s.store.UpsertIssues(selected.ID, rows) }); err != nil {
 		log.Printf("issue persistence failed for user %s repository %s: %v", userID, selected.ID, err)
 		return nil, err
 	}
@@ -358,16 +352,10 @@ func (s *Service) SyncPullRequests(
 		return nil, err
 	}
 
-	collected, err := collectBoundedPages(ctx,
-		func(ctx context.Context, page int) ([]github.PullRequest, bool, error) {
-			return s.github.ListRepositoryPullRequests(
-				ctx,
-				token,
-				selected.OwnerLogin,
-				selected.Name,
-				page,
-				syncPerPage,
-			)
+	collected, checkpoint, err := collectIncremental(ctx, s.store, selected.ID, "pull_requests",
+		func(v github.PullRequest) time.Time { return v.UpdatedAt }, true,
+		func(ctx context.Context, page int, since, until time.Time) ([]github.PullRequest, bool, error) {
+			return s.github.ListRepositoryPullRequests(ctx, token, selected.OwnerLogin, selected.Name, page, syncPerPage)
 		})
 
 	if err != nil {
@@ -402,7 +390,7 @@ func (s *Service) SyncPullRequests(
 		})
 	}
 
-	if err := s.store.UpsertPullRequests(selected.ID, rows); err != nil {
+	if err := persistIncremental(ctx, s.store, selected.ID, "pull_requests", checkpoint, rows, func() error { return s.store.UpsertPullRequests(selected.ID, rows) }); err != nil {
 		log.Printf("pull request persistence failed for user %s repository %s: %v", userID, selected.ID, err)
 		return nil, err
 	}
@@ -435,16 +423,10 @@ func (s *Service) SyncCommits(
 		return nil, err
 	}
 
-	collected, err := collectBoundedPages(ctx,
-		func(ctx context.Context, page int) ([]github.Commit, bool, error) {
-			return s.github.ListRepositoryCommits(
-				ctx,
-				token,
-				selected.OwnerLogin,
-				selected.Name,
-				page,
-				syncPerPage,
-			)
+	collected, checkpoint, err := collectIncremental(ctx, s.store, selected.ID, "commits",
+		func(v github.Commit) time.Time { return v.Commit.Committer.Date }, false,
+		func(ctx context.Context, page int, since, until time.Time) ([]github.Commit, bool, error) {
+			return s.github.ListRepositoryCommitsSince(ctx, token, selected.OwnerLogin, selected.Name, page, syncPerPage, since, until)
 		})
 
 	if err != nil {
@@ -480,7 +462,7 @@ func (s *Service) SyncCommits(
 		})
 	}
 
-	if err := s.store.UpsertCommits(selected.ID, rows); err != nil {
+	if err := persistIncremental(ctx, s.store, selected.ID, "commits", checkpoint, rows, func() error { return s.store.UpsertCommits(selected.ID, rows) }); err != nil {
 		log.Printf("commit persistence failed for user %s repository %s: %v", userID, selected.ID, err)
 		return nil, err
 	}
