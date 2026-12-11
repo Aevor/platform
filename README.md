@@ -100,6 +100,10 @@ The opt-in PostgreSQL integration tests require `AEVOR_TEST_DATABASE_DSN`. Unit 
 - The indexing and representation endpoints return bounded metadata rather than raw source content.
 - Generating a proposal does not publish it. Approval, apply, validation and publishing are distinct operations.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, repository layout, verification, and the contribution process.
+
 ## Development notes
 
 - `docs/development-state.md` and `docs/todo.md` are dated implementation notes, not live status dashboards.
