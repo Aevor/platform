@@ -133,7 +133,7 @@ func (h *Handler) GitHubCallback(
 		GitHubError:   c.Query("error"),
 	}
 
-	user, err := h.service.HandleCallback(c.Request.Context(), params)
+	authToken, _, err := h.service.HandleCallback(c.Request.Context(), params)
 
 	if err != nil {
 		switch {
@@ -177,22 +177,10 @@ func (h *Handler) GitHubCallback(
 		return
 	}
 
-	// The Aevor session token is minted here, after GitHub authentication has
-	// fully succeeded. It is the ONLY credential handed to the browser: the
-	// GitHub access token never leaves the backend.
-	token, err := h.service.jwtManager.Issue(user.ID, defaultTTL)
-
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "internal",
-		})
-		return
-	}
-
 	// Hand the session token to the browser application. The redirect target is
 	// the CONFIGURED frontend, never a request-supplied URL, so this cannot be
 	// turned into an open redirect that leaks the token to an attacker's site.
-	location := h.frontendURL + "/auth/callback?token=" + url.QueryEscape(token)
+	location := h.frontendURL + "/auth/callback?token=" + url.QueryEscape(authToken)
 
 	c.Redirect(http.StatusFound, location)
 }
