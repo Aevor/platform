@@ -54,8 +54,8 @@ func TestSafeLoggerGORMDryRun(t *testing.T) {
 	const secret = "sentinel-dry-run-secret-5bafa"
 	var output bytes.Buffer
 	db, err := gorm.Open(postgres.Open("host=localhost user=test dbname=test sslmode=disable"), &gorm.Config{
-		Logger:                newSafeLogger(log.New(&output, "", 0)).LogMode(logger.Info),
-		DryRun:                true,
+		Logger:               newSafeLogger(log.New(&output, "", 0)).LogMode(logger.Info),
+		DryRun:               true,
 		DisableAutomaticPing: true,
 	})
 	if err != nil {
